@@ -23,7 +23,7 @@ class Need(BaseModel): text:str; location:str
 class Req(BaseModel): need_id:int; resource_id:int; quantity:int=Field(gt=0)
 
 @app.get("/")
-def home(): return FileResponse("static/index.html")
+def home(): return FileResponse(pathlib.Path(__file__).resolve().parent.parent/"static"/"index.html")
 
 @app.post("/register")
 def register(x:Login):
@@ -70,12 +70,32 @@ def retrieve(q):
           WHERE to_tsvector('english',body)@@t ORDER BY ts_rank(to_tsvector('english',body),t) DESC LIMIT 3""",
           (" | ".join(re.findall(r"\w+",q)) or "none",)).fetchall()
 
-@app.on_event("startup")
-def ingest():
+ROOT=pathlib.Path(__file__).resolve().parent.parent
+
+def setup():
+    """Create missing tables and load the knowledge files."""
+    sql=(ROOT/"schema.sql").read_text().replace("CREATE EXTENSION vector;","").replace(", embedding vector","")
     with db() as c:
+        c.execute("SELECT pg_advisory_xact_lock(1)")
+        c.execute(sql.replace("CREATE TABLE ","CREATE TABLE IF NOT EXISTS "))
         c.execute("DELETE FROM chunks")
-        for f in pathlib.Path("knowledge").glob("*.md"):
-            for p in f.read_text().split("\n\n"): c.execute("INSERT INTO chunks(source,body) VALUES(%s,%s)",(f.name,p.strip()))
+        for f in (ROOT/"knowledge").glob("*.md"):
+            for part in f.read_text().split("\n\n"):
+                c.execute("INSERT INTO chunks(source,body) VALUES(%s,%s)",(f.name,part.strip()))
+
+@app.on_event("startup")
+def startup():
+    try: setup()
+    except Exception as e: print("STARTUP DB ERROR:",type(e).__name__,e)
+
+@app.get("/health")
+def health():
+    if not os.getenv("DATABASE_URL"): return {"ok":False,"problem":"DATABASE_URL is not set"}
+    try:
+        setup(); return {"ok":True}
+    except Exception as e:
+        print("DB ERROR:",type(e).__name__,e)
+        return {"ok":False,"problem":type(e).__name__+": check DATABASE_URL and the logs"}
 
 @app.get("/ask")
 def ask(q:str):
