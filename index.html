@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ReLoop AI</title>
+<style>body{font:16px/1.5 system-ui;max-width:42rem;margin:auto;padding:1rem;background:#f3f7f5;color:#12352b}
+h1{font-size:2.4rem;margin:0}section{border-top:3px solid #12755a;margin-top:2rem}input,select,button{font:inherit;padding:.5rem;margin:.2rem 0;max-width:100%}
+button{background:#12755a;color:#fff;border:0;border-radius:4px}pre{white-space:pre-wrap}</style>
+<h1>ReLoop AI</h1><p>Don’t Waste It. Reuse It. Share It.</p>
+<section><h2>Account</h2><input id="name" placeholder="Name"><input id="email" placeholder="Email"><input id="password" type="password" placeholder="Password (8+)">
+<button onclick="auth('register')">Register</button> <button onclick="auth('login')">Log in</button></section>
+<section><h2>List a resource</h2><input id="title" placeholder="Title"><select id="category"></select><input id="quantity" type="number" value="1" min="1">
+<input id="location" placeholder="Location"><select id="sharing"><option>Free<option>Donation<option>Paid</select><button onclick="list()">Publish</button></section>
+<section><h2>What do you need?</h2><input id="need" placeholder="I need two maths books"><input id="where" placeholder="Location"><button onclick="find()">Find matches</button><div id="matches"></div></section>
+<section><h2>My requests</h2><button onclick="dash()">Refresh</button><div id="mine"></div></section>
+<section><h2>Ask ReLoop</h2><input id="q" placeholder="Can I reserve only two?"><button onclick="ask()">Ask</button><pre id="answer"></pre></section>
+<pre id="msg" role="status"></pre>
+<script>
+let token='';const $=i=>document.getElementById(i),v=i=>$(i).value;
+"Education,Electronics,Furniture,Clothing,Household,Sports,Toys and Games,Appliances,Office Supplies,Other Reusable Items".split(',').forEach(c=>$('category').add(new Option(c)));
+async function api(url,body,method){const r=await fetch(url,{method:method||(body?'POST':'GET'),headers:{'Content-Type':'application/json',authorization:token},body:body&&JSON.stringify(body)});
+const d=await r.json();if(!r.ok){alert(typeof d.detail=='string'?d.detail:'Check the form fields');throw d}return d}
+function button(box,label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;box.append(b,' ')}
+function line(box,text){const p=document.createElement('p');p.textContent=text;box.append(p);return p}
+async function auth(a){token=(await api('/'+a,{name:v('name'),email:v('email'),password:v('password')})).token;line($('msg'),'Signed in');dash()}
+async function list(){await api('/resources',{title:v('title'),category:v('category'),quantity:+v('quantity'),location:v('location'),sharing:v('sharing')});alert('Published')}
+async function find(){const d=await api('/needs',{text:v('need'),location:v('where')}),box=$('matches');box.replaceChildren();
+line(box,`Understood: ${d.need.quantity} × ${d.need.item}. Unfilled after pooling: ${d.pooled.unfilled}`);
+d.pooled.plan.forEach(p=>button(line(box,`${p.title}: take ${p.take} `),'Request',async()=>{await api('/requests',{need_id:d.need_id,resource_id:p.resource_id,quantity:p.take});dash()}))}
+async function dash(){const d=await api('/dashboard'),box=$('mine');box.replaceChildren();line(box,'Units redistributed: '+d.units_redistributed);
+d.requests.forEach(q=>{const p=line(box,`${q.title} × ${q.quantity}: ${q.status} (${q.left} left) `);
+const acts=q.mine?{Pending:['accept','reject'],Reserved:['complete']}[q.status]:{Completed:['pass']}[q.status];
+(acts||[]).forEach(a=>button(p,a=='pass'?'Pass it forward':a,async()=>{await api(`/requests/${q.id}/${a}`,null,'POST');dash()}))});
+d.notifications.forEach(n=>line(box,n.message))}
+async function ask(){const d=await api('/ask?q='+encodeURIComponent(v('q')));$('answer').textContent=d.answer+'\n\nSources: '+d.sources.map(s=>s.source).join(', ')}
+</script>
